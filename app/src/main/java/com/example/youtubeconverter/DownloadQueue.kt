@@ -6,7 +6,7 @@ import kotlinx.coroutines.flow.update
 
 enum class JobMode { MP3, MP4 }
 
-enum class JobState { QUEUED, SEARCHING, FETCHING, DOWNLOADING, CONVERTING, DONE, FAILED }
+enum class JobState { QUEUED, SEARCHING, FETCHING, DOWNLOADING, CONVERTING, DONE, FAILED, CANCELLED }
 
 data class QueueJob(
     val id: Long,
@@ -19,6 +19,13 @@ data class QueueJob(
     val progress: Float = 0f,
     val note: String = ""
 )
+
+/** True while the item is not finished yet. */
+fun JobState.isActive(): Boolean = when (this) {
+    JobState.QUEUED, JobState.SEARCHING, JobState.FETCHING,
+    JobState.DOWNLOADING, JobState.CONVERTING -> true
+    else -> false
+}
 
 /**
  * One shared list of download jobs. The screen reads it, and the service writes it.
@@ -65,6 +72,23 @@ object DownloadQueue {
         job
     }
 
+    /** Stops one item. A waiting item is skipped, a running item stops at the next block. */
+    fun cancel(id: Long) {
+        _jobs.update { list ->
+            list.map {
+                if (it.id == id && it.state.isActive()) {
+                    it.copy(state = JobState.CANCELLED, note = "Canceled by you", progress = 0f)
+                } else {
+                    it
+                }
+            }
+        }
+    }
+
+    /** The worker asks this between blocks, so it can stop fast. */
+    fun isCanceled(id: Long): Boolean =
+        _jobs.value.any { it.id == id && it.state == JobState.CANCELLED }
+
     fun resetFailed() {
         _jobs.update { list ->
             list.map {
@@ -75,12 +99,6 @@ object DownloadQueue {
     }
 
     fun clearFinished() {
-        _jobs.update { list ->
-            list.filter {
-                it.state == JobState.QUEUED || it.state == JobState.SEARCHING ||
-                    it.state == JobState.FETCHING || it.state == JobState.DOWNLOADING ||
-                    it.state == JobState.CONVERTING
-            }
-        }
+        _jobs.update { list -> list.filter { it.state.isActive() } }
     }
 }

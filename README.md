@@ -20,13 +20,16 @@ This demonstration shows the download screen: type song names, tap **Search and 
 - **YouTube to MP3 Converter**: Converts a single YouTube video into an MP3 audio file.
 - **YouTube Playlist to MP3 or MP4 Converter**: Converts all videos in a playlist to MP3 audio files or downloads them as MP4 videos in the highest available resolution. A list of all YouTube links and titles will be generated in the same folder where the files are downloaded.
 - **YouTube to MP4 Converter**: Downloads individual YouTube videos in MP4 format, offering the option to select the highest resolution.
+- **Video Quality Choice**: Pick 2160p, 1440p, 1080p, 720p, 480p or 360p for MP4 downloads and playlist downloads.
+- **Custom Save Folder**: Choose the folder for finished files. The default is `Download/Converted Files`.
+- **Cancel Any Download**: Stop one item while it waits or downloads, and the other items keep going.
 - **MP4 to MP3 Converter**: Converts local MP4 files on your device to MP3 audio.
 - **Custom Splash Screen**: A branded splash screen that displays when the app launches, enhancing user experience.
 ---
 ## **Installation and Setup**
 
 ### **For All Users**:
-1. Download the APK from the [release](https://github.com/firmware33/youtube-converter-android/releases) page or directly using [this link](https://github.com/firmware33/youtube-converter-android/releases/download/v1.0.0/youtube-converter-v1.0.0.apk).
+1. Download the APK from the [release](https://github.com/firmware33/youtube-converter-android/releases) page or directly using [this link](https://github.com/firmware33/youtube-converter-android/releases/download/v1.1.0/youtube-converter-v1.1.0.apk).
 2. Install the APK on your Android device.
 3. Grant the necessary permissions (Internet, Storage, Foreground Service).
 

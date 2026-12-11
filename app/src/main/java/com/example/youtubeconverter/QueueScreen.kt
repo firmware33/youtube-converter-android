@@ -2,15 +2,17 @@ package com.example.youtubeconverter
 
 import android.content.Context
 import android.content.Intent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -19,8 +21,6 @@ import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -37,6 +37,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -67,7 +68,30 @@ fun QueueScreen(
     var linkInput by rememberSaveable { mutableStateOf("") }
     var songInput by rememberSaveable { mutableStateOf("") }
     var mode by rememberSaveable { mutableStateOf(JobMode.MP3) }
+    var quality by rememberSaveable { mutableStateOf("1080p") }
     var adding by rememberSaveable { mutableStateOf(false) }
+    var folderLabel by remember { mutableStateOf(DownloadSettings.folderName(context)) }
+    var customFolder by remember { mutableStateOf(DownloadSettings.folderUri(context) != null) }
+
+    val folderLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree()
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                )
+            }
+            val name = DownloadSettings.nameOf(context, uri)
+            DownloadSettings.setFolder(context, uri, name)
+            folderLabel = name
+            customFolder = true
+        }
+    }
+
+    fun resolutionFor(mode: JobMode): String =
+        if (mode == JobMode.MP4) qualityToRequest(quality) else ""
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -101,28 +125,47 @@ fun QueueScreen(
                 .fillMaxSize()
                 .padding(horizontal = 20.dp)
         ) {
+            ModeChips(selected = mode, onSelect = { mode = it })
+
+            if (mode == JobMode.MP4) {
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    "Video quality",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.secondary
+                )
+                QualityChips(selected = quality, onSelect = { quality = it })
+            }
+
+            Spacer(modifier = Modifier.height(4.dp))
+
             Row(verticalAlignment = Alignment.CenterVertically) {
-                FilterChip(
-                    selected = mode == JobMode.MP3,
-                    onClick = { mode = JobMode.MP3 },
-                    label = { Text("MP3 audio") },
-                    shape = RoundedCornerShape(20.dp),
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = MaterialTheme.colorScheme.primary,
-                        selectedLabelColor = Color.White
-                    )
+                Text(
+                    text = "Save to: $folderLabel",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.secondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
-                Spacer(modifier = Modifier.width(8.dp))
-                FilterChip(
-                    selected = mode == JobMode.MP4,
-                    onClick = { mode = JobMode.MP4 },
-                    label = { Text("MP4 video") },
-                    shape = RoundedCornerShape(20.dp),
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = MaterialTheme.colorScheme.primary,
-                        selectedLabelColor = Color.White
-                    )
-                )
+                TextButton(
+                    onClick = { folderLauncher.launch(null) },
+                    contentPadding = PaddingValues(horizontal = 8.dp)
+                ) {
+                    Text("Change", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
+                }
+                if (customFolder) {
+                    TextButton(
+                        onClick = {
+                            DownloadSettings.useDefault(context)
+                            folderLabel = DownloadSettings.DEFAULT_NAME
+                            customFolder = false
+                        },
+                        contentPadding = PaddingValues(horizontal = 8.dp)
+                    ) {
+                        Text("Default", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
+                    }
+                }
             }
 
             Spacer(modifier = Modifier.height(6.dp))
@@ -135,7 +178,7 @@ fun QueueScreen(
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(80.dp)
+                    .height(78.dp)
             )
 
             Spacer(modifier = Modifier.height(8.dp))
@@ -146,13 +189,14 @@ fun QueueScreen(
                     adding = true
                     val text = linkInput
                     val selectedMode = mode
+                    val resolution = resolutionFor(selectedMode)
                     scope.launch(Dispatchers.IO) {
                         val expanded = expandPlaylists(text, pythonFile)
-                        DownloadQueue.add(expanded, selectedMode)
+                        DownloadQueue.add(expanded, selectedMode, resolution)
                         withContext(Dispatchers.Main) {
                             linkInput = ""
                             adding = false
-                            startQueue(context)
+                            startQueueService(context)
                         }
                     }
                 },
@@ -179,7 +223,7 @@ fun QueueScreen(
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(80.dp)
+                    .height(78.dp)
             )
 
             Spacer(modifier = Modifier.height(8.dp))
@@ -188,9 +232,9 @@ fun QueueScreen(
                 onClick = {
                     val names = songInput.split("\n").map { it.trim() }.filter { it.isNotEmpty() }
                     if (names.isEmpty()) return@Button
-                    DownloadQueue.addQueries(names, mode)
+                    DownloadQueue.addQueries(names, mode, resolutionFor(mode))
                     songInput = ""
-                    startQueue(context)
+                    startQueueService(context)
                 },
                 enabled = songInput.isNotBlank(),
                 shape = RoundedCornerShape(12.dp),
@@ -210,7 +254,7 @@ fun QueueScreen(
                 TextButton(
                     onClick = {
                         DownloadQueue.resetFailed()
-                        startQueue(context)
+                        startQueueService(context)
                     }
                 ) {
                     Text("Retry failed", fontSize = 13.sp, color = MaterialTheme.colorScheme.secondary)
@@ -259,12 +303,6 @@ private fun expandPlaylists(text: String, pythonFile: PyObject): List<String> {
     return expanded
 }
 
-private fun startQueue(context: Context) {
-    context.startForegroundService(
-        Intent(context, QueueService::class.java).setAction(QueueService.ACTION_START)
-    )
-}
-
 @Composable
 private fun QueueRow(job: QueueJob) {
     Surface(
@@ -272,25 +310,37 @@ private fun QueueRow(job: QueueJob) {
         shape = RoundedCornerShape(14.dp),
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
-            Text(
-                text = when {
-                    job.title.isNotEmpty() -> job.title
-                    job.query.isNotEmpty() -> job.query
-                    else -> job.url
-                },
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Spacer(modifier = Modifier.height(8.dp))
+        Column(modifier = Modifier.padding(start = 14.dp, end = 8.dp, top = 8.dp, bottom = 12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = when {
+                        job.title.isNotEmpty() -> job.title
+                        job.query.isNotEmpty() -> job.query
+                        else -> job.url
+                    },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f)
+                )
+                if (job.state.isActive()) {
+                    TextButton(
+                        onClick = { DownloadQueue.cancel(job.id) },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp)
+                    ) {
+                        Text("Cancel", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(6.dp))
             LinearProgressIndicator(
                 progress = job.progress,
                 color = MaterialTheme.colorScheme.primary,
                 trackColor = Color(0x14000000),
                 modifier = Modifier
+                    .padding(end = 6.dp)
                     .fillMaxWidth()
                     .height(4.dp)
                     .clip(RoundedCornerShape(2.dp))
@@ -310,7 +360,8 @@ private fun QueueRow(job: QueueJob) {
 
 private fun statusText(job: QueueJob): String = when (job.state) {
     JobState.QUEUED -> "Waiting"
-    JobState.DONE -> "Saved in Download/Converted Files"
+    JobState.CANCELLED -> "Canceled"
+    JobState.DONE -> job.note.ifEmpty { "Saved in ${DownloadSettings.DEFAULT_NAME}" }
     JobState.FAILED -> "Failed: ${job.note}"
     else -> "${job.note} (${(job.progress * 100).toInt()}%)"
 }

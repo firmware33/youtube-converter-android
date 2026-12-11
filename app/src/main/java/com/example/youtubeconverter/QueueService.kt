@@ -117,17 +117,27 @@ class QueueService : Service() {
         val jobs = DownloadQueue.jobs.value
         val ok = jobs.count { it.state == JobState.DONE }
         val failed = jobs.count { it.state == JobState.FAILED }
+        val canceled = jobs.count { it.state == JobState.CANCELLED }
+        val where = DownloadSettings.folderName(applicationContext)
         val text = when {
             jobs.isEmpty() -> "Nothing to download"
-            failed == 0 -> "$ok file(s) saved in Download/Converted Files"
-            else -> "$ok saved, $failed failed"
+            failed == 0 && canceled == 0 -> "$ok file(s) saved in $where"
+            else -> listOfNotNull(
+                if (ok > 0) "$ok saved" else null,
+                if (failed > 0) "$failed failed" else null,
+                if (canceled > 0) "$canceled canceled" else null
+            ).joinToString(", ")
         }
         notify(completedNotification(text))
         stopForeground(false)
         stopSelf()
     }
 
+    /** Thrown when the user cancels an item. */
+    private class CanceledDownload : Exception("Canceled by you")
+
     private suspend fun process(job: QueueJob) {
+        if (DownloadQueue.isCanceled(job.id)) return
         val mode = if (job.mode == JobMode.MP3) "audio" else "video"
         val module = Python.getInstance().getModule("queue_download")
         val info: List<PyObject>
@@ -194,12 +204,14 @@ class QueueService : Service() {
 
         try {
             if (videoUrl.isNotEmpty() && audioUrl.isNotEmpty()) {
-                downloadToFile(videoUrl, videoFile, videoSize, headers) { percent ->
+                downloadToFile(job.id, videoUrl, videoFile, videoSize, headers) { percent ->
                     progress(job.id, 0.05f + 0.50f * percent / 100f, "Video ${percent.toInt()}%")
                 }
-                downloadToFile(audioUrl, audioFile, audioSize, headers) { percent ->
+                if (DownloadQueue.isCanceled(job.id)) throw CanceledDownload()
+                downloadToFile(job.id, audioUrl, audioFile, audioSize, headers) { percent ->
                     progress(job.id, 0.55f + 0.30f * percent / 100f, "Audio ${percent.toInt()}%")
                 }
+                if (DownloadQueue.isCanceled(job.id)) throw CanceledDownload()
 
                 DownloadQueue.update(job.id) {
                     it.copy(state = JobState.CONVERTING, progress = 0.9f, note = "Merging video and audio")
@@ -207,12 +219,13 @@ class QueueService : Service() {
                 val out = File(dir, "${job.id}_out.mp4")
                 mergeVideoAndAudio(applicationContext, videoFile.absolutePath, audioFile.absolutePath, out.absolutePath)
                 if (!out.exists() || out.length() == 0L) throw IOException("Merge failed")
-                saveToDownloads(applicationContext, out.absolutePath, "$safeTitle.mp4", "mp4")
+                saveOutput(out.absolutePath, safeTitle, "mp4")
                 out.delete()
             } else {
-                downloadToFile(audioUrl, audioFile, audioSize, headers) { percent ->
+                downloadToFile(job.id, audioUrl, audioFile, audioSize, headers) { percent ->
                     progress(job.id, 0.05f + 0.75f * percent / 100f, "Audio ${percent.toInt()}%")
                 }
+                if (DownloadQueue.isCanceled(job.id)) throw CanceledDownload()
 
                 DownloadQueue.update(job.id) {
                     it.copy(state = JobState.CONVERTING, progress = 0.85f, note = "Converting to MP3")
@@ -220,20 +233,36 @@ class QueueService : Service() {
                 val out = File(dir, "${job.id}_out.mp3")
                 convertAudioToMp3(applicationContext, audioFile.absolutePath, out.absolutePath)
                 if (!out.exists() || out.length() == 0L) throw IOException("Conversion failed")
-                saveToDownloads(applicationContext, out.absolutePath, "$safeTitle.mp3", "mp3")
+                saveOutput(out.absolutePath, safeTitle, "mp3")
                 out.delete()
             }
 
             videoFile.delete()
             audioFile.delete()
+            val where = DownloadSettings.folderName(applicationContext)
             DownloadQueue.update(job.id) {
-                it.copy(state = JobState.DONE, progress = 1f, title = title, note = "Saved")
+                it.copy(state = JobState.DONE, progress = 1f, title = title, note = "Saved in $where")
             }
         } catch (e: Exception) {
             videoFile.delete()
             audioFile.delete()
-            fail(job.id, e.localizedMessage ?: "Download failed")
+            if (e is CanceledDownload || DownloadQueue.isCanceled(job.id)) {
+                DownloadQueue.update(job.id) {
+                    it.copy(state = JobState.CANCELLED, progress = 0f, note = "Canceled by you")
+                }
+            } else {
+                fail(job.id, e.localizedMessage ?: "Download failed")
+            }
         }
+    }
+
+    /** Saves to the folder the user picked, or to Download/Converted Files. */
+    private fun saveOutput(path: String, baseName: String, ext: String) {
+        val tree = DownloadSettings.folderUri(applicationContext)
+        if (tree != null && DownloadSettings.saveToFolder(applicationContext, tree, File(path), baseName, ext)) {
+            return
+        }
+        saveToDownloads(applicationContext, path, "$baseName.$ext", ext)
     }
 
     private fun fail(id: Long, message: String) {
@@ -253,6 +282,7 @@ class QueueService : Service() {
 
     /** Copies one URL to a file and reports the percentage of the bytes received. */
     private fun downloadToFile(
+        jobId: Long,
         url: String,
         dest: File,
         knownSize: Long,
@@ -288,6 +318,7 @@ class QueueService : Service() {
                     val buffer = ByteArray(256 * 1024)
                     onProgress(0)
                     while (true) {
+                        if (DownloadQueue.isCanceled(jobId)) throw CanceledDownload()
                         val count = input.read(buffer)
                         if (count < 0) break
                         output.write(buffer, 0, count)
@@ -316,10 +347,12 @@ class QueueService : Service() {
         DownloadQueue.jobs.collect { jobs ->
             if (jobs.isEmpty()) return@collect
             val total = jobs.size
-            val finished = jobs.count { it.state == JobState.DONE || it.state == JobState.FAILED }
+            val finished = jobs.count {
+                it.state == JobState.DONE || it.state == JobState.FAILED || it.state == JobState.CANCELLED
+            }
             val fraction = jobs.sumOf { job ->
                 when (job.state) {
-                    JobState.DONE, JobState.FAILED -> 1.0
+                    JobState.DONE, JobState.FAILED, JobState.CANCELLED -> 1.0
                     else -> job.progress.toDouble()
                 }
             } / total
@@ -351,7 +384,7 @@ class QueueService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("Download queue")
+            .setContentTitle("Downloads")
             .setContentText(text)
             .setSmallIcon(android.R.drawable.stat_sys_download)
             .setContentIntent(open)
