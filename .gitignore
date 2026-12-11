@@ -1,0 +1,20 @@
+# Build output
+build/
+app/build/
+*.apk
+
+# Gradle
+.gradle/
+.kotlin/
+
+# IDE
+.idea/
+*.iml
+captures/
+
+# Local machine settings
+local.properties
+
+# OS files
+.DS_Store
+Thumbs.db
