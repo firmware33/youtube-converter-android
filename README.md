@@ -12,7 +12,7 @@ Here’s a quick demonstration of **YouTube Converter** in use:
 
 <img src="media/demo.gif" width="230">
 
-This demonstration showcases the main functionality of the app, including video and playlist downloads, as well as MP3 conversions.
+This demonstration shows the download screen: type song names, tap **Search and download**, and the app searches YouTube and saves each MP3 to `Download/Converted Files`. Four songs download at the same time.
 
 ---
 
@@ -26,7 +26,7 @@ This demonstration showcases the main functionality of the app, including video 
 ## **Installation and Setup**
 
 ### **For All Users**:
-1. Download the APK from the [release](https://github.com/Glooring/youtube-converter-android/releases) page or directly using [this link](https://github.com/Glooring/youtube-converter-android/releases/download/v1.0.0/youtube-converter-v1.0.0-release.zip).
+1. Download the APK from the [release](https://github.com/firmware33/youtube-converter-android/releases) page or directly using [this link](https://github.com/firmware33/youtube-converter-android/releases/download/v1.0.0/youtube-converter-v1.0.0.apk).
 2. Install the APK on your Android device.
 3. Grant the necessary permissions (Internet, Storage, Foreground Service).
 
@@ -34,7 +34,7 @@ This demonstration showcases the main functionality of the app, including video 
 
 1. Clone the repository:
     ```bash
-    git clone https://github.com/Glooring/youtube-converter-android.git
+    git clone https://github.com/firmware33/youtube-converter-android.git
     ```
 2. Open the project in **Android Studio Koala (2024.1.1)**.
 3. Sync the project with Gradle by opening the `build.gradle.kts` file.

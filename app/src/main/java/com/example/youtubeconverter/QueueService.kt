@@ -145,7 +145,7 @@ class QueueService : Service() {
                 fail(job.id, e.localizedMessage ?: "Search failed")
                 return
             }
-            usedQuery = info.getOrNull(8)?.toString().orEmpty()
+            usedQuery = info.getOrNull(9)?.toString().orEmpty()
         } else if (job.url.isNotEmpty()) {
             DownloadQueue.update(job.id) {
                 it.copy(state = JobState.FETCHING, progress = 0.02f, note = "Reading video info")
@@ -177,6 +177,8 @@ class QueueService : Service() {
         val audioUrl = info[5].toString()
         val audioSize = info[6].toString().toLongOrNull() ?: 0L
         val ext = info[7].toString().ifEmpty { "m4a" }
+        // YouTube checks the same headers yt-dlp used, or it answers 403.
+        val headers = info.getOrNull(8)?.toString().orEmpty()
         val safeTitle = sanitize(title.ifEmpty { "download_${job.id}" })
 
         val startNote = if (usedQuery.isNotEmpty() && usedQuery != job.query) {
@@ -192,10 +194,10 @@ class QueueService : Service() {
 
         try {
             if (videoUrl.isNotEmpty() && audioUrl.isNotEmpty()) {
-                downloadToFile(videoUrl, videoFile, videoSize) { percent ->
+                downloadToFile(videoUrl, videoFile, videoSize, headers) { percent ->
                     progress(job.id, 0.05f + 0.50f * percent / 100f, "Video ${percent.toInt()}%")
                 }
-                downloadToFile(audioUrl, audioFile, audioSize) { percent ->
+                downloadToFile(audioUrl, audioFile, audioSize, headers) { percent ->
                     progress(job.id, 0.55f + 0.30f * percent / 100f, "Audio ${percent.toInt()}%")
                 }
 
@@ -208,7 +210,7 @@ class QueueService : Service() {
                 saveToDownloads(applicationContext, out.absolutePath, "$safeTitle.mp4", "mp4")
                 out.delete()
             } else {
-                downloadToFile(audioUrl, audioFile, audioSize) { percent ->
+                downloadToFile(audioUrl, audioFile, audioSize, headers) { percent ->
                     progress(job.id, 0.05f + 0.75f * percent / 100f, "Audio ${percent.toInt()}%")
                 }
 
@@ -250,14 +252,29 @@ class QueueService : Service() {
     }
 
     /** Copies one URL to a file and reports the percentage of the bytes received. */
-    private fun downloadToFile(url: String, dest: File, knownSize: Long, onProgress: (Int) -> Unit) {
+    private fun downloadToFile(
+        url: String,
+        dest: File,
+        knownSize: Long,
+        headers: String,
+        onProgress: (Int) -> Unit
+    ) {
         var connection: HttpURLConnection? = null
         try {
             connection = (URL(url).openConnection() as HttpURLConnection).apply {
                 connectTimeout = 20000
                 readTimeout = 30000
                 instanceFollowRedirects = true
-                setRequestProperty("User-Agent", "Mozilla/5.0 (Android)")
+                setRequestProperty("User-Agent", "Mozilla/5.0")
+                setRequestProperty("Accept-Encoding", "identity")
+                headers.lineSequence().forEach { line ->
+                    val split = line.indexOf(':')
+                    if (split > 0) {
+                        val name = line.substring(0, split).trim()
+                        val value = line.substring(split + 1).trim()
+                        if (name.isNotEmpty() && value.isNotEmpty()) setRequestProperty(name, value)
+                    }
+                }
             }
             val code = connection.responseCode
             if (code !in 200..299) throw IOException("Server said $code")

@@ -66,8 +66,17 @@ def _best_video(formats, resolution=""):
     return usable[0]
 
 
+def _headers(*formats):
+    """The headers yt-dlp used, as "Name: value" lines. YouTube checks them."""
+    merged = {}
+    for fmt in formats:
+        for key, value in (fmt.get("http_headers") or {}).items():
+            merged[key] = value
+    return "\n".join("%s: %s" % (key, value) for key, value in merged.items())
+
+
 def _pick(info, mode, resolution=""):
-    """Build [ok, error, title, video_url, video_size, audio_url, audio_size, ext]."""
+    """Build [ok, error, title, video_url, video_size, audio_url, audio_size, ext, headers]."""
     title = info.get("title") or ""
     formats = info.get("formats") or []
 
@@ -81,6 +90,7 @@ def _pick(info, mode, resolution=""):
             "", 0,
             audio.get("url") or "", _size(audio),
             audio.get("ext") or "m4a",
+            _headers(audio),
         ]
 
     video = _best_video(formats, resolution)
@@ -93,6 +103,7 @@ def _pick(info, mode, resolution=""):
         # Merge with m4a audio, so FFmpeg gets a clean MP4 result.
         audio.get("url") or "", _size(audio),
         "mp4",
+        _headers(video, audio),
     ]
 
 
